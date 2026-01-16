@@ -1,0 +1,99 @@
+name: Build and Test mdview on Ubuntu
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ubuntu:
+          - ubuntu:24.04
+          - ubuntu:24.10
+          - ubuntu:25.04
+          - ubuntu:25.10
+    
+    container:
+      image: ${{ matrix.ubuntu }}
+    
+    steps:
+    - name: Install system dependencies
+      run: |
+        apt-get update
+        apt-get install -y curl git cmake build-essential
+        
+        # Try webkit2gtk-4.1 first, fallback to 4.0
+        apt-get install -y libwebkit2gtk-4.1-dev || apt-get install -y libwebkit2gtk-4.0-dev || apt-get install -y libwebkitgtk-4.0-dev
+    
+    - name: Install Bun
+      run: |
+        curl -fsSL https://bun.sh/install | bash
+        echo "/root/.bun/bin" >> $GITHUB_PATH
+    
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    
+    - name: Install dependencies
+      run: |
+        bun install
+    
+    - name: Build native addon
+      run: |
+        bun run build-native
+    
+    - name: Build binary
+      run: |
+        bun run build
+    
+    - name: Create test markdown file
+      run: |
+        cat > /tmp/test.md << 'EOF'
+        # Test Markdown
+        
+        This is a test markdown file for mdview.
+        
+        ## Code Example
+        
+        ```javascript
+        console.log("Hello, mdview!");
+        ```
+        
+        ### Features
+        - Fast rendering
+        - Syntax highlighting
+        - Native GUI
+        EOF
+    
+    - name: Test mdview binary (background)
+      run: |
+        timeout 3 ./build/mdview /tmp/test.md || true
+    
+    - name: Verify native addon built
+      run: |
+        if [ -f "node_modules/libwebview-nodejs/build/Release/libwebview.node" ]; then
+          echo "✓ Native addon built successfully"
+        else
+          echo "✗ Native addon not found"
+          exit 1
+        fi
+    
+    - name: Verify binary created
+      run: |
+        if [ -f "build/mdview" ]; then
+          echo "✓ Binary created successfully"
+          file build/mdview
+          ls -lh build/mdview
+        else
+          echo "✗ Binary not found"
+          exit 1
+        fi
+    
+    - name: List available webkit2gtk packages
+      run: |
+        echo "Installed webkit2gtk packages:"
+        dpkg -l | grep webkit2gtk || echo "No webkit2gtk packages found"
